@@ -562,7 +562,14 @@ node ai-live-detection/tests/timeline.test.js || fail "the timeline's arithmetic
 # Live's fading boxes, by speed, on their own (tests/detections.test.js), and on for the live
 # pictures only (the camera page's Live and the timeline's live end), not recordings.
 node ai-live-detection/tests/detections.test.js || fail "live's fading boxes"
+# Live's boxes from the live sidecar's WebSocket, the client on its own (tests/live_boxes.test.js),
+# and both live pictures subscribing rather than polling (cluster-docs
+# docs/zoneminder-live-boxes-websocket.md, step 3).
+node ai-live-detection/tests/live_boxes.test.js || fail "live boxes over the WebSocket"
 js=/usr/share/zoneminder/www/skins/classic/views/js
+is "the camera page's Live subscribes" 1 "$(docker exec "$name" grep -c "ZMDetections.subscribe(" "$js/watch.js")"
+is "the timeline's live end subscribes" 1 "$(docker exec "$name" grep -c "ZMDetections.subscribe(" "$js/cameratimeline.js")"
+is "neither polls what=live" 0 "$(docker exec "$name" grep -c "what=live" "$js/watch.js" "$js/cameratimeline.js" | awk -F: '{s += $2} END {print s}')"
 is "fading on for the camera page's Live" 1 "$(docker exec "$name" grep -c "fade: true" "$js/watch.js")"
 is "fading on for the timeline's live end" 1 "$(docker exec "$name" grep -c "fade: true" "$js/cameratimeline.js")"
 is "fading off for recordings" 0 "$(docker exec "$name" grep -c "fade: true" "$js/event.js" || true)"

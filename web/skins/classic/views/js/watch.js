@@ -1390,11 +1390,12 @@ function changePlayer() {
 // "Live: matched by frame stamp"). The Live button stops ZoneMinder's own <img> stream and reads
 // the same stream URL with fetch(), frame by frame, each with its X-Timestamp: the capture stamp
 // the live sidecar stores. With Boxes on, each frame is shown one second late, and in that second
-// the camera's new rows are fetched every half second, so every frame is drawn with its own
-// boxes. With Boxes off, frames are shown as they arrive. Live off hands the picture back to
-// ZoneMinder's stream.
-var zmLive = {on: false, boxes: null, overlay: null, abort: null, poll: null, newest: 0, shown: null, timers: [],
-  frames: 0, failures: 0, retry: null};
+// the camera's new rows arrive, pushed by the live sidecar over its WebSocket as each sample is
+// done (ZMDetections.subscribe; cluster-docs docs/zoneminder-live-boxes-websocket.md), so every
+// frame is drawn with its own boxes. With Boxes off, frames are shown as they arrive. Live off
+// hands the picture back to ZoneMinder's stream.
+var zmLive = {on: false, boxes: null, overlay: null, abort: null, sub: null, newest: 0, shown: null, timers: [],
+  frames: 0, failures: 0, retry: null, boxWhy: null};
 
 // A line under the picture saying what Live is doing, and why it stopped if it did.
 function liveStatus(text) {
@@ -1451,19 +1452,28 @@ function liveShow(img, blob, stamp) {
   zmLive.shown = url;
 }
 
-function livePoll() {
-  $j.getJSON(thisUrl + '?request=detections&what=live&mid=' + monitorId + '&since=' + zmLive.newest)
-      .done(function(data) {
-        if (data.result != 'Ok' || !zmLive.overlay) return;
-        if (zmLive.boxes === null) {
-          zmLive.boxes = !!data.boxes_default;
-          zmLive.overlay.show(zmLive.boxes);
-          liveButtons();
-        }
-        zmLive.overlay.interval = data.interval;
-        zmLive.overlay.addFrames(data.frames, 30);
-        zmLive.newest = Math.max(zmLive.newest, zmLive.overlay.newest());
-      });
+function liveBoxes() {
+  zmLive.sub = ZMDetections.subscribe(monitorId, ZMDetections.liveBoxesToken, 0, {
+    settings: function(m) {
+      if (!zmLive.overlay) return;
+      if (zmLive.boxes === null) {
+        zmLive.boxes = !!m.boxes_default;
+        zmLive.overlay.show(zmLive.boxes);
+        liveButtons();
+      }
+      zmLive.overlay.interval = m.interval;
+    },
+    frame: function(m) {
+      if (!zmLive.overlay) return;
+      zmLive.overlay.addFrames([{t: m.t, boxes: m.boxes}], 30);
+      zmLive.newest = Math.max(zmLive.newest, zmLive.overlay.newest());
+    },
+    status: function(why) {
+      // No fallback: the boxes stop, the line says why, the picture plays on.
+      zmLive.boxWhy = why;
+      if (why && zmLive.boxes !== false) liveStatus('Live: ' + zmLive.frames + ' frames; no boxes: ' + why);
+    },
+  });
 }
 
 function liveStart() {
@@ -1481,8 +1491,8 @@ function liveStart() {
   zmLive.on = true;
   zmLive.frames = 0;
   zmLive.failures = 0;
-  livePoll();
-  zmLive.poll = setInterval(livePoll, 500);
+  zmLive.boxWhy = null;
+  liveBoxes();
   liveStatus('Live: connecting…');
   liveRead(img);
   liveButtons();
@@ -1498,7 +1508,8 @@ function liveRead(img) {
     got++;
     zmLive.frames++;
     if (zmLive.frames == 1 || zmLive.frames % 25 == 0) {
-      liveStatus('Live: ' + zmLive.frames + ' frames' + (stamp ? '' : ', but without their times, so no boxes'));
+      liveStatus('Live: ' + zmLive.frames + ' frames' + (stamp ? '' : ', but without their times, so no boxes') +
+                 (zmLive.boxWhy && zmLive.boxes !== false ? '; no boxes: ' + zmLive.boxWhy : ''));
     }
     if (zmLive.boxes === false) {
       liveShow(img, blob, stamp);
@@ -1534,7 +1545,8 @@ function liveStop(why) {
   if (zmLive.retry) clearTimeout(zmLive.retry);
   zmLive.retry = null;
   if (zmLive.abort) zmLive.abort.abort();
-  if (zmLive.poll) clearInterval(zmLive.poll);
+  if (zmLive.sub) zmLive.sub.close();
+  zmLive.sub = null;
   zmLive.timers.forEach(clearTimeout);
   zmLive.timers = [];
   if (zmLive.overlay) zmLive.overlay.remove();
