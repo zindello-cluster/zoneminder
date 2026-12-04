@@ -157,10 +157,15 @@ int main(int argc, char *argv[]) {
     rtspServer->SetAuthenticator(authenticator);
   }
 
-  if (!rtspServer->Start("0.0.0.0", config.min_rtsp_port)) {
-    Debug(1, "Failed starting RTSP server on port %d", config.min_rtsp_port);
+  // Ours (AI-LIVE-DETECTION.md, item 17; cluster-docs O1176): on loopback only.
+  // Upstream listens on every address, which in our pod includes the camera
+  // VLAN's interface, outside the cluster's network policy (cluster-docs T99).
+  // Only go2rtc, in the same pod, reads these streams.
+  if (!rtspServer->Start("127.0.0.1", config.min_rtsp_port)) {
+    Error("Failed starting RTSP server on 127.0.0.1:%d", config.min_rtsp_port);
     exit(-1);
   }
+  Info("RTSP server listening on 127.0.0.1:%d, loopback only", config.min_rtsp_port);
 
   std::unordered_map<unsigned int, xop::MediaSession *> sessions;
   std::unordered_map<unsigned int, ZoneMinderFifoSource *> video_sources;
@@ -236,6 +241,11 @@ int main(int argc, char *argv[]) {
         }
 
         std::string streamname = monitor->GetRTSPStreamName();
+        // Ours (AI-LIVE-DETECTION.md, item 17): a camera with no stream name of
+        // its own is served at its monitor id. Upstream serves every such camera
+        // at the same empty name, so only the first could be reached.
+        if (streamname.empty())
+          streamname = std::to_string(monitor->Id());
         xop::MediaSession *session = sessions[monitor->Id()] = xop::MediaSession::CreateNew(streamname);
         if (!session) {
           Error("Unable to create session for %s", streamname.c_str());

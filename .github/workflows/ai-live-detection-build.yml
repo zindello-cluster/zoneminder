@@ -66,8 +66,8 @@ jobs:
           sh ai-live-detection/tests/export-zmc.sh "$RELEASE" HEAD ai-live-detection/zmc
           # A team image that patched zmc after installing the package fails here rather than
           # being overwritten.
-          changed=$(docker run --rm --entrypoint dpkg "$BASE" --verify zoneminder | grep ' /usr/bin/zmc$' || true)
-          test -z "$changed" || { echo "::error::the base image's /usr/bin/zmc isn't its zoneminder package's: $changed" >&2; exit 1; }
+          changed=$(docker run --rm --entrypoint dpkg "$BASE" --verify zoneminder | grep -E ' /usr/bin/(zmc|zm_rtsp_server)$' || true)
+          test -z "$changed" || { echo "::error::the base image's /usr/bin/zmc or zm_rtsp_server isn't its zoneminder package's: $changed" >&2; exit 1; }
 
       - name: Build the image
         env:
@@ -79,7 +79,7 @@ jobs:
             --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
             --label "org.opencontainers.image.revision=${{ github.sha }}" ai-live-detection
 
-      - name: Our zmc in the image starts and finds every library it needs
+      - name: Our zmc and zm_rtsp_server in the image find every library they need
         env:
           RELEASE: ${{ steps.release.outputs.release }}
         run: |
@@ -89,7 +89,10 @@ jobs:
             set -e
             ! ldd /usr/bin/zmc | grep "not found"
             grep -aq "created after %d tries" /usr/bin/zmc || { echo "zmc in the image is not ours" >&2; exit 1; }
-            echo "zmc: ours, every library found"'
+            echo "zmc: ours, every library found"
+            ! ldd /usr/bin/zm_rtsp_server | grep "not found"
+            grep -aq "loopback only" /usr/bin/zm_rtsp_server || { echo "zm_rtsp_server in the image is not ours" >&2; exit 1; }
+            echo "zm_rtsp_server: ours, every library found"'
 
       - name: Start it against a throwaway MariaDB and check each page we change
         env:
