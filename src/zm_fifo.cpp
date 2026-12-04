@@ -102,9 +102,14 @@ bool Fifo::close() {
 bool Fifo::writePacket(const ZMPacket &packet) {
   if (!(outfile or open())) return false;
 
-  Debug(2, "Writing header ZM %u %" PRId64,  packet.packet->size, packet.pts);
+  // Ours (AI-LIVE-DETECTION.md, item 18; cluster-docs O1180): a fourth field, the packet's capture
+  // time in microseconds since 1970, the same clock as each frame's X-Timestamp and live detection's
+  // stamps, which zm_rtsp_server carries on to its viewers. Readers that take three fields stop at
+  // the pts, as before.
+  const int64_t captured = std::chrono::duration_cast<Microseconds>(packet.timestamp.time_since_epoch()).count();
+  Debug(2, "Writing header ZM %u %" PRId64 " %" PRId64, packet.packet->size, packet.pts, captured);
   // Going to write a brief header
-  if (fprintf(outfile, "ZM %u %" PRId64 "\n", packet.packet->size, packet.pts) < 0) {
+  if (fprintf(outfile, "ZM %u %" PRId64 " %" PRId64 "\n", packet.packet->size, packet.pts, captured) < 0) {
     if (errno != EAGAIN) {
       Error("Problem during writing: %s", strerror(errno));
     } else {

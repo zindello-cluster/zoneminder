@@ -75,6 +75,55 @@ std::list< std::pair<unsigned char*, size_t> > H264_ZoneMinderFifoSource::splitF
   return frameList;
 }
 
+// Ours (AI-LIVE-DETECTION.md, item 18; cluster-docs O1180). The UUID marks our message: the dash's
+// pop-out looks for it (internal-dash, cameras.html, CAPTURE_SEI).
+static const unsigned char kCaptureTimeUuid[16] = {
+  0x55, 0xda, 0x89, 0x05, 0x95, 0x0b, 0x41, 0x82, 0x92, 0xe3, 0x28, 0xeb, 0xd9, 0x19, 0x19, 0xb0
+};
+
+std::string zmCaptureTimeSei(int64_t captured) {
+  std::string rbsp;
+  rbsp.push_back(5);   // payload type: user_data_unregistered
+  rbsp.push_back(24);  // payload size: the UUID and 8 bytes
+  rbsp.append(reinterpret_cast<const char *>(kCaptureTimeUuid), sizeof(kCaptureTimeUuid));
+  const uint64_t t = static_cast<uint64_t>(captured);
+  for (int shift = 56; shift >= 0; shift -= 8)
+    rbsp.push_back(static_cast<char>((t >> shift) & 0xff));
+  rbsp.push_back(static_cast<char>(0x80));  // rbsp_trailing_bits
+  std::string nal(1, 0x06);  // forbidden 0, nal_ref_idc 0, type 6 (SEI)
+  int zeros = 0;
+  for (unsigned char c : rbsp) {
+    if (zeros >= 2 && c <= 3) {
+      nal.push_back(0x03);  // emulation prevention
+      zeros = 0;
+    }
+    nal.push_back(static_cast<char>(c));
+    zeros = c ? 0 : zeros + 1;
+  }
+  return nal;
+}
+
+// Before a packet's first picture NAL: the stream's PPS again and our SEI, both unmarked, so a
+// viewer that groups NALs by the marker bit (go2rtc) takes them with the picture. The PPS is there
+// because go2rtc drops an SEI that starts a picture (1.9.14, pkg/h264/rtp.go); a repeated PPS is
+// allowed before any picture, and the SEI after it is in its place (H.264 7.4.1.2.3). A packet
+// with no picture (zmc's SPS and PPS before a keyframe), or no capture time, is left as it is.
+void H264_ZoneMinderFifoSource::stamp(std::list<NAL_Frame *> &nals, int64_t pts, int64_t captured) {
+  if (captured <= 0 || m_pps.empty()) return;
+  for (auto it = nals.begin(); it != nals.end(); ++it) {
+    const int type = (*it)->buffer()[0] & 0x1F;
+    if (type < 1 || type > 5) continue;
+    NAL_Frame *pps = new NAL_Frame((unsigned char *)m_pps.data(), m_pps.size(), pts);
+    pps->last(false);
+    const std::string sei = zmCaptureTimeSei(captured);
+    NAL_Frame *seiNal = new NAL_Frame((unsigned char *)sei.data(), sei.size(), pts);
+    seiNal->last(false);
+    nals.insert(it, pps);
+    nals.insert(it, seiNal);
+    return;
+  }
+}
+
 H265_ZoneMinderFifoSource::H265_ZoneMinderFifoSource(
   std::shared_ptr<xop::RtspServer>& rtspServer,
   xop::MediaSessionId sessionId,

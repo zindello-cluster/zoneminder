@@ -192,6 +192,20 @@ Every change is marked `zindello-cluster` in a comment where it sits.
     the smoke test starts it with the RTSP port set and checks the kernel's list of listening
     sockets has it on 127.0.0.1 only.
 
+18. **Each picture's capture time in the RTSP restream** (cluster-docs `docs/zoneminder-camera-audio.md`,
+    "Full resolution"; O1180, O1181; the owner, 4 December 2026, of the boxes in the dash's Full
+    resolution pop-out: "B is fine", the exact boxes). `zmc` writes each packet's capture time
+    (microseconds since 1970, the clock of each frame's `X-Timestamp` and of live detection's rows)
+    as a fourth field of its FIFO header (`src/zm_fifo.cpp`); `zm_rtsp_server` reads it
+    (`src/zm_rtsp_server_fifo_source.cpp`) and puts, before each H.264 picture, the stream's PPS
+    again and an SEI message, user_data_unregistered, UUID `55da8905-950b-4182-92e3-28ebd91919b0`,
+    then the time as 8 bytes big-endian (`zmCaptureTimeSei`, `src/zm_rtsp_server_fifo_h264_source.cpp`),
+    both without the RTP marker bit, so go2rtc keeps them with the picture: go2rtc 1.9.14 drops an
+    SEI that starts a picture (`pkg/h264/rtp.go`), and a repeated PPS before it is allowed (H.264
+    7.4.1.2.3). Browsers' decoders ignore the message; the dash reads it out of the fMP4 to match
+    each picture to its boxes. H.265 and the sound are unchanged. Its test,
+    `tests/zm_rtsp_capture_sei.cpp`, is the byte layout, run in the `zmc` stage with `[rtsp]`.
+
 `git log $(cat ai-live-detection/UPSTREAM_RELEASE)..ai-live-detection -- web src tests` lists them.
 
 ## The branches
