@@ -33,7 +33,9 @@ Every change is marked `zindello-cluster` in a comment where it sits.
    `ai-live-detection/tests/live_boxes.test.js`), pushed as each sample is done, in place of asking
    `what=live` every half second; the request stays until the polling is retired (that design's
    step 6). No fallback: while it can't connect, the boxes stop and the line under the picture says
-   why.
+   why. They sign in with a short-lived (10-minute) access token for the page's own user, fresh at
+   each connection, from `?request=detections&what=token&mid=N` (`ajax/detections.php`; the owner,
+   4 December 2026), given only to a page signed in by its session and for a camera it may view.
 4. **The Detection tab in Options,** per camera: live on or off, what to look for, a threshold and
    a hold per type (item 14), boxes shown, which objects may raise an alarm (`views/options.php`,
    `views/_options_detection.php`, the tab list in `includes/functions.php`).
