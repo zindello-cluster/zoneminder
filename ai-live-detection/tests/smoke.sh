@@ -203,6 +203,23 @@ vtok=$(token viewer "$vpass")
 test -n "$atok" && test -n "$vtok" || fail "no API token for admin or viewer"
 ok "signed in as admin and as viewer, by the form and by token"
 
+# The live boxes' token (web/ajax/detections.php, what=token; cluster-docs
+# docs/zoneminder-live-boxes-websocket.md, step 3): a page signed in by its session gets a
+# short-lived access token for its own user, which ZoneMinder's API takes for a camera that user
+# may view (the live sidecar's check) and refuses for one it may not; never for a camera the user
+# can't view, and never for a request signed in by a token of its own.
+lbt=$(upage viewer 'view=request&request=detections&what=token&mid=1')
+ltok=$(printf '%s' "$lbt" | jq -r '.token // empty')
+test -n "$ltok" || fail "the live boxes' token for viewer's camera: $lbt"
+is "the live boxes' token lasts 10 minutes" 600 "$(printf '%s' "$lbt" | jq -r '.expires')"
+is "the token is viewer's own, an access token" 'viewer access' \
+  "$(docker exec "$name" php -r '$p = json_decode(base64_decode(strtr(explode(".", $argv[1])[1], "-_", "+/")), true); echo $p["user"], " ", $p["type"], " ", ($p["exp"] - $p["iat"] == 600 ? "" : "bad");' "$ltok" | sed 's/ $//')"
+apiis "ZoneMinder takes it for the camera viewer may view" 200 "$ltok" GET monitors/1.json
+apiis "and refuses it for the one viewer may not" 401 "$ltok" GET monitors/2.json
+has "no token for a camera viewer may not view" '"result":"Error"' "$(upage viewer 'view=request&request=detections&what=token&mid=2')"
+has "no token for a request signed in by a token" '"result":"Error"' \
+  "$(docker exec "$name" curl -s "http://127.0.0.1/zm/index.php?view=request&request=detections&what=token&mid=1&token=$vtok")"
+
 has "the Event Server menu item (admin)" 'id="getEventServerHTML"' "$(upage admin 'view=console')"
 has "the Event Server menu item (viewer)" 'href="?view=eventserver"' "$(upage viewer 'view=console')"
 
@@ -562,7 +579,14 @@ node ai-live-detection/tests/timeline.test.js || fail "the timeline's arithmetic
 # Live's fading boxes, by speed, on their own (tests/detections.test.js), and on for the live
 # pictures only (the camera page's Live and the timeline's live end), not recordings.
 node ai-live-detection/tests/detections.test.js || fail "live's fading boxes"
+# Live's boxes from the live sidecar's WebSocket, the client on its own (tests/live_boxes.test.js),
+# and both live pictures subscribing rather than polling (cluster-docs
+# docs/zoneminder-live-boxes-websocket.md, step 3).
+node ai-live-detection/tests/live_boxes.test.js || fail "live boxes over the WebSocket"
 js=/usr/share/zoneminder/www/skins/classic/views/js
+is "the camera page's Live subscribes" 1 "$(docker exec "$name" grep -c "ZMDetections.subscribe(" "$js/watch.js")"
+is "the timeline's live end subscribes" 1 "$(docker exec "$name" grep -c "ZMDetections.subscribe(" "$js/cameratimeline.js")"
+is "neither polls what=live" 0 "$(docker exec "$name" grep -c "what=live" "$js/watch.js" "$js/cameratimeline.js" | awk -F: '{s += $2} END {print s}')"
 is "fading on for the camera page's Live" 1 "$(docker exec "$name" grep -c "fade: true" "$js/watch.js")"
 is "fading on for the timeline's live end" 1 "$(docker exec "$name" grep -c "fade: true" "$js/cameratimeline.js")"
 is "fading off for recordings" 0 "$(docker exec "$name" grep -c "fade: true" "$js/event.js" || true)"

@@ -34,6 +34,20 @@
  * ZMDetections.readStream(url, onFrame, signal) reads ZoneMinder's MJPEG stream (nph-zms,
  * mode=jpeg) with fetch(), splits it into frames and gives each one with its X-Timestamp header:
  * the frame's capture stamp, the very value the live sidecar stores (cluster-docs T150).
+ *
+ * ZMDetections.subscribe(mid, token, since, on) takes a camera's live boxes from the live sidecar,
+ * pushed the moment each sample is done, over its WebSocket through ZoneMinder's Apache at
+ * /zm/live/boxes (cluster-docs docs/zoneminder-live-boxes-websocket.md, step 3;
+ * external-security.zindello.com.au docs/live-detection.md, "Live boxes over a WebSocket"), in place
+ * of asking the database every half second: on.settings({interval, boxes_default, live}) on
+ * subscribing and when they change, on.frame({t, boxes}) for each sample with boxes (the same rows,
+ * on the same capture stamps, as `what=live` returns), on.status(why or null). No fallback (the
+ * owner's answer, question 4): while it can't connect, on.status says why and it tries again after
+ * 1, 2, 4, 8, then 15 s, asking only for what it missed (`since`). token(mid) gives the ZoneMinder
+ * token to sign in with (or a promise of it), asked at each connection: liveBoxesToken, a
+ * short-lived one for the page's own user; the sidecar checks it with ZoneMinder for the camera's
+ * View, at once and every 5 minutes. When a working connection is refused at a later check (the
+ * token run out), it signs in again at once with a fresh one. Returns {close()}.
  */
 var ZMDetections = (function() {
   'use strict';
@@ -337,7 +351,89 @@ var ZMDetections = (function() {
     });
   }
 
-  return {overlay: overlay, readStream: readStream, shown: shown, fadingFor: fadingFor, holdOf: holdOf,
+  // The ZoneMinder token a page's live boxes sign in with, fresh at each connection: a short-lived
+  // access token for the signed-in page's own user, from the fork's request
+  // (?request=detections&what=token&mid=N, web/ajax/detections.php; the owner, 4 December 2026:
+  // "the fork gives a signed-in page a short-lived token for its own user"). The page's own sign-in
+  // (its session) is what's asked with; the sidecar checks the token with ZoneMinder for the camera.
+  // A promise of the token.
+  function liveBoxesToken(mid) {
+    var path = location.pathname.replace(/[^\/]*$/, '') + 'index.php?view=request&request=detections&what=token&mid=' +
+      encodeURIComponent(mid);
+    return fetch(path, {credentials: 'same-origin', cache: 'no-store'}).then(function(r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function(a) {
+      if (a.result != 'Ok' || typeof a.token != 'string') throw new Error(a.message || 'no token');
+      return a.token;
+    });
+  }
+
+  var REFUSED = 4403;  // the live sidecar's close code: ZoneMinder refused the sign-in for the camera
+  function subscribe(mid, token, since, on) {
+    var ws = null, closed = false, failures = 0, retry = null, newest = since || 0;
+    function again(why) {
+      failures++;
+      on.status(why);
+      retry = setTimeout(function() { retry = null; open(); }, Math.min(1000 * Math.pow(2, failures - 1), 15000));
+    }
+    function open() {
+      if (closed) return;
+      // The token first (a promise or a value), then the connection with it.
+      Promise.resolve().then(function() { return token(mid); }).then(function(t) {
+        if (closed) return;
+        connect(t);
+      }, function() {
+        if (!closed) again('the sign-in for the boxes failed');
+      });
+    }
+    function connect(t) {
+      var opened = false, live = false;
+      var url = (location.protocol == 'https:' ? 'wss://' : 'ws://') + location.host + '/zm/live/boxes';
+      var sock = new WebSocket(url);
+      ws = sock;
+      sock.onopen = function() {
+        opened = true;
+        sock.send(JSON.stringify({subscribe: mid, token: t, since: newest}));
+      };
+      sock.onmessage = function(e) {
+        var m;
+        try { m = JSON.parse(e.data); } catch (x) { return; }
+        if (failures) on.status(null);
+        failures = 0;
+        live = true;
+        if (m.type == 'settings') {
+          on.settings(m);
+        } else if (m.type == 'frame') {
+          if (m.t > newest) newest = m.t;
+          on.frame(m);
+        }
+      };
+      sock.onclose = function(e) {
+        if (ws !== sock) return;
+        ws = null;
+        if (closed) return;
+        if (e.code == REFUSED && live) {
+          // A connection that worked, refused at a later check: its short-lived token has run out.
+          // Signed in again at once with a fresh one, without a word; refused again, it's said.
+          retry = setTimeout(function() { retry = null; open(); }, 0);
+          return;
+        }
+        again(e.code == REFUSED ? 'ZoneMinder refused the sign-in for the boxes' :
+          opened ? 'the boxes\' connection closed' : 'the boxes can\'t be reached');
+      };
+    }
+    open();
+    return {close: function() {
+      closed = true;
+      if (retry) clearTimeout(retry);
+      var sock = ws;
+      ws = null;
+      if (sock) sock.close();
+    }};
+  }
+
+  return {overlay: overlay, readStream: readStream, subscribe: subscribe, liveBoxesToken: liveBoxesToken, shown: shown, fadingFor: fadingFor, holdOf: holdOf,
           drawBox: drawBox, alarmStyle: alarmStyle, stripeTile: stripeTile,
           COLOURS: COLOURS, FADE: FADE, SPEED_STEP: SPEED_STEP, FADED: FADED,
           ALARM_YELLOW: ALARM_YELLOW, ALARM_BLACK: ALARM_BLACK};

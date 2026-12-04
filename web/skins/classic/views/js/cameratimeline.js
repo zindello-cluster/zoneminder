@@ -108,7 +108,7 @@ if (typeof window !== 'undefined' && typeof $j !== 'undefined') {
     var st = {
       span: tlSpan, pos: 0, live: false, playing: false, win: null, now: Date.now() / 1000,
       bar: null, barTimer: null, sections: [], sectionsRange: null, section: null, loading: null,
-      overlayVideo: null, overlayLive: null, boxes: null, frames: {}, liveAbort: null, livePoll: null,
+      overlayVideo: null, overlayLive: null, boxes: null, frames: {}, liveAbort: null, liveSub: null, liveBoxWhy: null,
       liveNewest: 0, liveTimers: [], liveShown: null, drag: null, raf: null, sel: null, selDrag: null, job: null
     };
     var EXPORT_MAX = 3600;
@@ -429,8 +429,7 @@ if (typeof window !== 'undefined' && typeof $j !== 'undefined') {
       st.liveAbort = new AbortController();
       st.liveNewest = 0;
       st.overlayLive.setFrames([]);
-      pollLive();
-      st.livePoll = setInterval(pollLive, 500);
+      liveBoxes();
       var url = tlStream + '&connkey=' + (100000 + Math.floor(Math.random() * 900000));
       ZMDetections.readStream(url, function(blob, stamp) {
         if (!st.live) return;
@@ -458,24 +457,37 @@ if (typeof window !== 'undefined' && typeof $j !== 'undefined') {
       st.now = now();
       readout();
     }
-    function pollLive() {
-      $j.getJSON(thisUrl + '?view=request&request=detections&what=live&mid=' + tlMonitorId + '&since=' + st.liveNewest)
-          .done(function(data) {
-            if (data.result != 'Ok') return;
-            if (st.boxes === null) {
-              st.boxes = !!data.boxes_default;
-              showBoxes();
-            }
-            st.overlayLive.interval = data.interval;
-            st.overlayLive.addFrames(data.frames, 30);
-            st.liveNewest = Math.max(st.liveNewest, st.overlayLive.newest());
-          });
+    // The live end's boxes, pushed by the live sidecar over its WebSocket as each sample is done
+    // (ZMDetections.subscribe; cluster-docs docs/zoneminder-live-boxes-websocket.md, step 3), in
+    // place of asking every half second. No fallback: while it can't connect, the boxes stop, the
+    // message says why, and the picture plays on.
+    function liveBoxes() {
+      st.liveSub = ZMDetections.subscribe(tlMonitorId, ZMDetections.liveBoxesToken, 0, {
+        settings: function(m) {
+          if (st.boxes === null) {
+            st.boxes = !!m.boxes_default;
+            showBoxes();
+          }
+          st.overlayLive.interval = m.interval;
+        },
+        frame: function(m) {
+          st.overlayLive.addFrames([{t: m.t, boxes: m.boxes}], 30);
+          st.liveNewest = Math.max(st.liveNewest, st.overlayLive.newest());
+        },
+        status: function(why) {
+          var had = st.liveBoxWhy;
+          st.liveBoxWhy = why;
+          if (!st.live || st.boxes === false) return;
+          if (why) message('Live, without boxes: ' + why + '.');
+          else if (had) message('');
+        },
+      });
     }
     function stopLive() {
       if (st.liveAbort) st.liveAbort.abort();
       st.liveAbort = null;
-      clearInterval(st.livePoll);
-      st.livePoll = null;
+      if (st.liveSub) st.liveSub.close();
+      st.liveSub = null;
       while (st.liveTimers.length) clearTimeout(st.liveTimers.shift());
     }
 
