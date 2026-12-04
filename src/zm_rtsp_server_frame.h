@@ -38,6 +38,10 @@ class NAL_Frame {
   size_t size(size_t new_size) { m_size=new_size; return m_size; };
   size_t nal_size() const { return m_size-4; };
   int64_t pts() const { return m_pts; };
+  // Ours (AI-LIVE-DETECTION.md, item 18): whether this NAL's RTP packet carries the marker bit.
+  // Every NAL was marked, as before, unless set false.
+  bool last() const { return m_last; };
+  void last(bool l) { m_last = l; };
   bool check() const {
     // Look for marker at beginning
     unsigned char *marker = (unsigned char*)memmem(m_buffer, sizeof(H264marker), H264marker, sizeof(H264marker));
@@ -69,6 +73,7 @@ class NAL_Frame {
  private:
   unsigned char* m_buffer;
   size_t m_size;
+  bool m_last = true;
  public:
   int64 m_pts;
  private:

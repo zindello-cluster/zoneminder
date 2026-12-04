@@ -103,6 +103,7 @@ void ZoneMinderFifoSource::WriteRun() {
           fuNal.buffer()[1] = nalSrc[1]; // Payload header (2nd byte)
           fuNal.buffer()[2] = 0x80 | nalUnitType; // FU header (with S bit)
         }
+        m_pushLast = true;  // each fragment marked, as before
         PushFrame(fuNal.buffer(), fuNal.size(), fuNal.pts());
         nalRemaining -= maxNalSize-1;
         nalSrc += maxNalSize-1;
@@ -133,7 +134,9 @@ void ZoneMinderFifoSource::WriteRun() {
         Debug(3, "Sending %d NALs @ %zu and 1 @ %zu", nal_count, maxNalSize, fuNal.size());
       } else {
         Debug(3, "Pushing nal of size %zu at %" PRId64, nal->size(), nal->pts());
+        m_pushLast = nal->last();
         PushFrame(nal->buffer(), nal->size(), nal->pts());
+        m_pushLast = true;
       }
       delete nal;
       nal = nullptr;
@@ -177,6 +180,7 @@ int ZoneMinderFifoSource::getNextFrame() {
   while (m_buffer.size() and !stop_) {
     unsigned int data_size = 0;
     int64_t pts;
+    int64_t captured = 0;
     unsigned char *header_end = nullptr;
     unsigned char *header_start = nullptr;
 
@@ -221,7 +225,10 @@ int ZoneMinderFifoSource::getNextFrame() {
         return 0;
       }
       data_size = static_cast<unsigned int>(parsed_size);
-      pts = strtoll(pts_ptr, nullptr, 10);
+      char *pts_end = nullptr;
+      pts = strtoll(pts_ptr, &pts_end, 10);
+      // Ours (AI-LIVE-DETECTION.md, item 18): zmc's capture time, the fourth field, if it's there.
+      captured = (pts_end && *pts_end == ' ') ? strtoll(pts_end + 1, nullptr, 10) : 0;
       Debug(4, "ZM Packet %s header_size %d packet size %u pts %s %" PRId64, header, header_size, data_size, pts_ptr, pts);
       delete[] header;
     } else {
@@ -265,13 +272,17 @@ int ZoneMinderFifoSource::getNextFrame() {
           data_size + header_size,
           bytes_remaining);
 
+    std::list<NAL_Frame *> nals;
+    for (const auto &nal : framesList)
+      nals.push_back(new NAL_Frame(nal.first, nal.second, pts));
+    stamp(nals, pts, captured);
     {
       std::unique_lock<std::mutex> lck(mutex_);
       Debug(3, "have lock");
-      while (!stop_ && framesList.size()) {
-        std::pair<unsigned char*, size_t> nal = framesList.front();
-        framesList.pop_front();
-        NAL_Frame *Nal = new NAL_Frame(nal.first, nal.second, pts);
+      while (!nals.empty()) {
+        NAL_Frame *Nal = nals.front();
+        nals.pop_front();
+        if (stop_) { delete Nal; continue; }
         m_nalQueue.push(Nal);
       }
     }

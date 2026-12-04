@@ -26,6 +26,7 @@ ZoneMinderFifoVideoSource::ZoneMinderFifoVideoSource(
 void ZoneMinderFifoVideoSource::PushFrame(const uint8_t *data, size_t size, int64_t pts) {
   xop::AVFrame frame(data, size);
   frame.timestamp = av_rescale_q(pts, AV_TIME_BASE_Q, m_timeBase);
+  frame.last = m_pushLast ? 1 : 0;  // ours, item 18: unmarked only for a stamp's PPS and SEI
   m_rtspServer->PushFrame(m_sessionId, m_channelId, frame);
 }
 

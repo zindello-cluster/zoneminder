@@ -55,7 +55,14 @@ class H264_ZoneMinderFifoSource : public H26X_ZoneMinderFifoSource {
 
   // override ZoneMinderFifoSource
   virtual std::list< std::pair<unsigned char*,size_t> > splitFrames(unsigned char* frame, size_t &frameSize) override;
+  // Ours (AI-LIVE-DETECTION.md, item 18): each picture's capture time, in an SEI before it.
+  void stamp(std::list<NAL_Frame *> &nals, int64_t pts, int64_t captured) override;
 };
+
+// Ours (AI-LIVE-DETECTION.md, item 18): the SEI NAL that carries a picture's capture time: a
+// user_data_unregistered message (payload type 5), our UUID, then the time in microseconds since
+// 1970 as 8 bytes, big-endian; with emulation prevention, so it's a valid NAL. Pure, for its test.
+std::string zmCaptureTimeSei(int64_t captured);
 
 class H265_ZoneMinderFifoSource : public H26X_ZoneMinderFifoSource {
  public:

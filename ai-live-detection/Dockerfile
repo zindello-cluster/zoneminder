@@ -45,7 +45,7 @@ RUN set -eux; \
     # Our tests for it, built against the same tree.
     cmake -S . -B /tests -DBUILD_TEST_SUITE=ON -DCMAKE_BUILD_TYPE=Release; \
     cmake --build /tests --target tests -j"$(nproc)"; \
-    /tests/tests/tests "[db]"
+    /tests/tests/tests "[db],[rtsp]"
 
 # --- The image ----------------------------------------------------------------------------------
 FROM ghcr.io/zoneminder/zoneminder:1.38.6-es@sha256:a3dd9b50b3e8bd3cac45316450b6681ca183146816899a9c68cac2ebae3030cc
