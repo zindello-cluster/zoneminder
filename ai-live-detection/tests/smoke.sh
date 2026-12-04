@@ -885,4 +885,20 @@ has "the monitor page: Analysis FPS is live detection's rate" "Live detection's 
 has "the monitor page: Alarm Frame Count its samples in a row" 'before it raises or joins the alarm, 1 to 16' "$mon"
 has "the monitor page: the motion-only settings greyed out" "newMonitor\[AnalysisImage\]', 'newMonitor\[RefBlendPerc\]', 'newMonitor\[AlarmRefBlendPerc\]', 'newMonitor\[WarmupCount\]'" "$mon"
 
+# Our zm_rtsp_server (AI-LIVE-DETECTION.md, item 17): with ZoneMinder's RTSP port set, it listens on
+# 127.0.0.1 only, never on every address (cluster-docs O1176, T99). Read from the kernel's own list
+# of listening sockets: 8564 is 2174 in hex, 127.0.0.1 is 0100007F, every address 00000000. Not
+# 8554: the image's own go2rtc listens there with its default settings, as it does here (the chart
+# turns that listener off).
+sql zm -e "UPDATE Config SET Value='8564' WHERE Name='ZM_MIN_RTSP_PORT'; UPDATE Monitors SET RTSPServer=1 WHERE Id=1"
+docker exec -d "$name" zm_rtsp_server
+listening=""
+for i in $(seq 30); do
+  listening=$(docker exec "$name" sh -c "awk '\$4 == \"0A\" && \$2 ~ /:2174\$/ { print \$2 }' /proc/net/tcp /proc/net/tcp6" || true)
+  [ -n "$listening" ] && break
+  sleep 1
+done
+is "zm_rtsp_server: listening on 127.0.0.1:8564, and only there" "0100007F:2174" "$listening"
+docker exec "$name" pkill -x zm_rtsp_server || true
+
 echo "smoke test passed"

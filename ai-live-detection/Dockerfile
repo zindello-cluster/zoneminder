@@ -1,8 +1,10 @@
 # ai-live-detection: the ZoneMinder team's own image of one release, with the web files our commits
 # change laid over it (AI-LIVE-DETECTION.md; cluster-docs O366, O374–O377), and our zmc (item 15;
-# cluster-docs O635). Upstream's image is built from zmrepo's Debian packages; our web changes are
-# PHP, JavaScript and CSS under /usr/share/zoneminder/www, and zmc is rebuilt from the same source
-# package the image's zoneminder package came from, with our C++ files laid over it.
+# cluster-docs O635) and zm_rtsp_server (item 17; cluster-docs O1176). Upstream's image is built
+# from zmrepo's Debian packages; our web changes are PHP, JavaScript and CSS under
+# /usr/share/zoneminder/www, and zmc and zm_rtsp_server are rebuilt
+# from the same source package the image's zoneminder package came from, with our C++ files laid
+# over it.
 #
 # The FROMs are the team's image of the release this branch is on (UPSTREAM_RELEASE), by digest,
 # both the same; sync.sh moves them with each upstream release. CI checks they agree with it,
@@ -39,6 +41,7 @@ RUN set -eux; \
     DEB_BUILD_OPTIONS="nocheck nodoc parallel=$(nproc)" dpkg-buildpackage -B -uc -us; \
     dpkg-deb -x ../zoneminder_*_amd64.deb /out; \
     install -D -m 0755 /out/usr/bin/zmc /zmc-built; \
+    install -D -m 0755 /out/usr/bin/zm_rtsp_server /zm_rtsp_server-built; \
     # Our tests for it, built against the same tree.
     cmake -S . -B /tests -DBUILD_TEST_SUITE=ON -DCMAKE_BUILD_TYPE=Release; \
     cmake --build /tests --target tests -j"$(nproc)"; \
@@ -52,3 +55,6 @@ COPY --chown=root:root web/ /usr/share/zoneminder/www/
 
 # zmc, rebuilt with our C++ change (item 15).
 COPY --from=zmc --chown=root:root /zmc-built /usr/bin/zmc
+
+# zm_rtsp_server, from the same build, on loopback only (item 17).
+COPY --from=zmc --chown=root:root /zm_rtsp_server-built /usr/bin/zm_rtsp_server

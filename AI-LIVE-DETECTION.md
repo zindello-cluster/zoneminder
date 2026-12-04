@@ -179,6 +179,19 @@ Every change is marked `zindello-cluster` in a comment where it sits.
     (`drawZonePoints`, `updateActivePoint`, `updateX`, `updateY`); tested in
     `tests/zone_points.test.js`.
 
+17. **ZoneMinder's RTSP server on loopback only** (cluster-docs `docs/zoneminder-camera-audio.md`;
+    O1176; the owner, 4 December 2026, the camera sound's path: "ZoneMinder's own RTSP server on
+    127.0.0.1 only"). Upstream's `zm_rtsp_server` listens on every address
+    (`src/zm_rtsp_server.cpp`), which in our pod includes the camera VLAN's interface, outside the
+    cluster's network policy (cluster-docs T99). Now it listens on 127.0.0.1 only, and says so in
+    its log; only the go2rtc in ZoneMinder's pod reads it, for the dash's camera sound. A camera
+    with no RTSP stream name of its own is served at its monitor id (`rtsp://127.0.0.1:<port>/<id>`):
+    upstream served every such camera at the same empty name, so only the first could be reached.
+    The RTSP sign-in no longer writes the password into a debug log
+    (`src/zm_rtsp_server_authenticator.h`). Built beside `zmc` in the Dockerfile's `zmc` stage;
+    the smoke test starts it with the RTSP port set and checks the kernel's list of listening
+    sockets has it on 127.0.0.1 only.
+
 `git log $(cat ai-live-detection/UPSTREAM_RELEASE)..ai-live-detection -- web src tests` lists them.
 
 ## The branches
@@ -196,12 +209,14 @@ A merge to `ai-live-detection` builds `ghcr.io/zindello-cluster/zoneminder:<rele
 ZoneMinder team's image of that release (the `FROM` in `ai-live-detection/Dockerfile`, by digest)
 with the web files our commits touch laid over `/usr/share/zoneminder/www` (the API's under
 `/usr/share/zoneminder/www/api`, as `web/api/` is in the repo), and our `zmc` over `/usr/bin/zmc`
-(item 15). `zmc` is the one thing compiled: the Dockerfile's `zmc` stage takes the source package
+(item 15), and our `zm_rtsp_server` over `/usr/bin/zm_rtsp_server` (item 17). They're the only
+things compiled: the Dockerfile's `zmc` stage takes the source package
 the image's own `zoneminder` package was built from (zmrepo's, the same version), checks that its
 copies of the C++ files we change are upstream's at the release, lays ours over them, builds it as
-Debian does (`dpkg-buildpackage -B`), keeps only `zmc`, and runs our `[db]` tests. CI checks first
-that the base image's `/usr/bin/zmc` is still its package's (`dpkg --verify`), and after, that
-ours in the image finds every library (`ldd`).
+Debian does (`dpkg-buildpackage -B`), keeps only `zmc` and `zm_rtsp_server`, and runs our `[db]`
+tests. CI checks first that the base image's `/usr/bin/zmc` and `/usr/bin/zm_rtsp_server` are still
+its package's (`dpkg --verify`), and after, that ours in the image are ours and find every library
+(`ldd`).
 Before building, CI checks that the base image's copies of those files are upstream's at that
 release, so a base image that changed them fails the build rather than being overwritten
 (`tests/check-files.sh`), and lints them; after building, it starts the image against a throwaway

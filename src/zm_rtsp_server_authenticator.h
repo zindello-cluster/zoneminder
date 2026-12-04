@@ -70,7 +70,9 @@ class ZM_RtspServer_Authenticator : public xop::Authenticator {
       if ((!user) and query.has("username") and query.has("password")) {
         std::string username = query.get("username")->firstValue();
         std::string password = query.get("password")->firstValue();
-        Debug(1, "username %s password %s", username.c_str(), password.c_str());
+        // Ours (AI-LIVE-DETECTION.md, item 17): the user name only, never the
+        // password, even in a debug log.
+        Debug(1, "username %s", username.c_str());
         user = zmLoadUser(username.c_str(), password.c_str());
       }
     }  // end if query string
