@@ -1,0 +1,35 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Renovate opens a pull request for each new release of anything pinned here, which the owner merges (R5). The shared preset applies (zindello-cluster/cluster-platform: renovate/preset.json); this file holds only what's particular to this repo. Our fork: only our own files are looked at, ai-live-detection/ (the image's Dockerfile) and our workflows; upstream's files stay as upstream has them (AI-LIVE-DETECTION.md).",
+  "includePaths": [
+    "ai-live-detection/**",
+    ".github/workflows/ai-live-detection-*.yml"
+  ],
+  "packageRules": [
+    {
+      "description": "ZoneMinder's images are rebuilt every day under the same tag (zmdockerfiles: a daily schedule, for Debian's security fixes), so a digest-only change comes at most once a month, as one pull request (cluster-docs T110). Moved here from external-security.zindello.com.au, which no longer pins this image.",
+      "matchPackageNames": [
+        "ghcr.io/zoneminder/zoneminder"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "groupName": "ZoneMinder images' monthly rebuild",
+      "schedule": [
+        "* 0-5 1 * *"
+      ]
+    },
+    {
+      "description": "A new ZoneMinder release is merged in with ai-live-detection/sync.sh, which moves both FROMs and UPSTREAM_RELEASE together, raised each morning by the upstream workflow (AI-LIVE-DETECTION.md, \"A new upstream release\"; cluster-docs O377). Renovate doesn't move the tag on its own.",
+      "matchPackageNames": [
+        "ghcr.io/zoneminder/zoneminder"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch"
+      ],
+      "enabled": false
+    }
+  ]
+}

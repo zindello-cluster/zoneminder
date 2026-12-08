@@ -4,8 +4,9 @@
 
 This repository is zindello-cluster's fork of
 [ZoneMinder/zoneminder](https://github.com/ZoneMinder/zoneminder) (GPL-2.0). It's kept only while
-changes we need aren't upstream: live detection's web pages, and the alert rules' Event Server
-page and API. It's in cluster-docs' `spec/layout.md` (the `zoneminder` row; O366, O374–O377), and
+changes we need aren't upstream: live detection's web pages, the alert rules' Event Server page
+and API, `zmc` reconnecting through a MariaDB switchover, and ZoneMinder's RTSP restream
+(`zm_rtsp_server` on loopback only, carrying each picture's capture time). It's in cluster-docs' `spec/layout.md` (the `zoneminder` row; O366, O374–O377), and
 [`AI-LIVE-DETECTION.md`](AI-LIVE-DETECTION.md) describes our commits, our build, how a new upstream
 release comes in, and how the fork is retired.
 
@@ -18,9 +19,8 @@ release comes in, and how the fork is retired.
   agent prepares a pull request into `ai-live-detection`; merging is the owner's, apart from the
   merges they name for a session. Commits and pull requests follow cluster-docs' style, not
   upstream's workflow below.
-- **Upstream's rules apply to anything sent upstream.** A change offered to ZoneMinder/zoneminder
-  (an issue or a pull request) is ported onto upstream's `master` and follows upstream's guide
-  below in full, and only with the owner's go-ahead.
+- **Nothing goes upstream.** Nothing of this fork is merged back into ZoneMinder/zoneminder or
+  offered to it: no pull request or issue there is proposed, prepared or filed (cluster-docs O720).
 
 Upstream's guide, `AGENTS.md`, follows unchanged. On this branch `CLAUDE.md` is this file, which
 includes it, rather than a symlink to it.
